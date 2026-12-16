@@ -14,6 +14,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../src/context/AuthContext';
+import { useTheme } from '../../src/context/ThemeContext';
 import { SQLitePersonalExpenseRepository } from '../../src/repositories/personal-expense-repository';
 import { PersonalExpense } from '../../src/domain/types';
 import { CATEGORIES } from '../../src/constants/categories';
@@ -25,6 +26,7 @@ import { spacing, radii } from '../../src/theme/spacing';
 import { typography } from '../../src/theme/typography';
 
 export default function PersonalExpensesScreen() {
+  useTheme();
   const db = useSQLiteContext();
   const { user } = useAuth();
   const activeUserId = user?.uid || 'guest';
@@ -283,6 +285,7 @@ const styles = createThemedStyles(() => ({
   categoryChip: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
     paddingVertical: spacing.xs + 2,
     paddingHorizontal: spacing.md,
     backgroundColor: colors.surface,
@@ -295,12 +298,15 @@ const styles = createThemedStyles(() => ({
     borderColor: colors.primary,
   },
   chipIcon: {
+    flexShrink: 0,
     marginRight: 4,
   },
   categoryChipText: {
     ...typography.caption,
-    fontWeight: '500',
+    fontWeight: '600',
     color: colors.textSecondary,
+    flexShrink: 0,
+    includeFontPadding: false,
   },
   categoryChipTextActive: {
     color: colors.textInverse,

@@ -11,8 +11,9 @@ import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../src/context/AuthContext';
+import { useTheme } from '../../src/context/ThemeContext';
 import { SQLitePersonalExpenseRepository } from '../../src/repositories/personal-expense-repository';
-import { PersonalExpense, MonthlySummary } from '../../src/domain/types';
+import { PersonalExpense, MonthlySummary, ExpenseSummary } from '../../src/domain/types';
 import { getCurrentYearMonth, formatMonthName } from '../../src/utils/date';
 import { SummaryCard } from '../../src/components/SummaryCard';
 import { ExpenseRow } from '../../src/components/ExpenseRow';
@@ -25,6 +26,7 @@ import { spacing, radii } from '../../src/theme/spacing';
 import { typography } from '../../src/theme/typography';
 
 export default function HomeScreen() {
+  useTheme();
   const db = useSQLiteContext();
   const { user } = useAuth();
   const activeUserId = user?.uid || 'guest';
@@ -40,15 +42,22 @@ export default function HomeScreen() {
     expenseCount: 0,
     categoryBreakdown: {},
   });
+  const [totalSummary, setTotalSummary] = useState<ExpenseSummary>({
+    totalAmountPaise: 0,
+    expenseCount: 0,
+    categoryBreakdown: {},
+  });
 
   const loadData = useCallback(async () => {
     try {
       const { year, month } = getCurrentYearMonth();
-      const [summary, recent] = await Promise.all([
+      const [summary, total, recent] = await Promise.all([
         repo.getMonthlySummary(year, month),
+        repo.getTotalSummary(),
         repo.getAll({ sortBy: 'expenseDate', sortOrder: 'DESC' }),
       ]);
       setMonthlySummary(summary);
+      setTotalSummary(total);
       setRecentExpenses(recent.slice(0, 5));
     } catch (err) {
       console.error('Failed to load home screen data:', err);
@@ -71,6 +80,10 @@ export default function HomeScreen() {
 
   const { year, month } = getCurrentYearMonth();
   const monthTitle = formatMonthName(year, month);
+  const showAllTimeFallback = monthlySummary.expenseCount === 0 && totalSummary.expenseCount > 0;
+  const activeSummary = showAllTimeFallback ? totalSummary : monthlySummary;
+  const summarySubtitle = showAllTimeFallback ? 'All Time' : monthTitle;
+  const categoriesTitle = showAllTimeFallback ? 'Top Categories' : 'Top Categories this Month';
 
   return (
     <ScrollView
@@ -84,9 +97,9 @@ export default function HomeScreen() {
       {/* Current Month Spending Summary */}
       <SummaryCard
         title="Personal Spending"
-        subtitle={monthTitle}
-        totalPaise={monthlySummary.totalAmountPaise}
-        count={monthlySummary.expenseCount}
+        subtitle={summarySubtitle}
+        totalPaise={activeSummary.totalAmountPaise}
+        count={activeSummary.expenseCount}
       />
 
       {/* Quick Actions Row */}
@@ -108,11 +121,11 @@ export default function HomeScreen() {
       </View>
 
       {/* Top Categories for Current Month */}
-      {Object.keys(monthlySummary.categoryBreakdown).length > 0 && (
+      {Object.keys(activeSummary.categoryBreakdown).length > 0 && (
         <View style={styles.section}>
-          <Text style={styles.sectionHeader}>Top Categories this Month</Text>
+          <Text style={styles.sectionHeader}>{categoriesTitle}</Text>
           <View style={styles.categoriesContainer}>
-            {Object.entries(monthlySummary.categoryBreakdown)
+            {Object.entries(activeSummary.categoryBreakdown)
               .sort((a, b) => b[1].amountPaise - a[1].amountPaise)
               .slice(0, 4)
               .map(([catId, data]) => (

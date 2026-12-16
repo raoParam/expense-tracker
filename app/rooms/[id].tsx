@@ -216,7 +216,6 @@ function RoomDetail({ id, tab }: { id: string; tab?: RoomTab }) {
       id: 'expenses',
       label: 'Expenses',
       icon: 'receipt-outline',
-      badge: hasMoreExpenses ? `${expenses.length}+` : expenses.length || undefined,
     },
     {
       id: 'balances',
@@ -1054,12 +1053,6 @@ function RoomDetail({ id, tab }: { id: string; tab?: RoomTab }) {
               <Ionicons name="people-outline" size={16} color={colors.textSecondary} />
               <Text style={styles.metaText}>
                 {activeMembers.length} {activeMembers.length === 1 ? 'member' : 'members'}
-              </Text>
-            </View>
-            <View style={styles.metaItem}>
-              <Ionicons name="receipt-outline" size={16} color={colors.textSecondary} />
-              <Text style={styles.metaText}>
-                {expenses.length} {expenses.length === 1 ? 'expense' : 'expenses'}
               </Text>
             </View>
             {isAdmin && (

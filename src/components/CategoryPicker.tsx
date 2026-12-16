@@ -10,6 +10,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { CATEGORIES, CategoryDefinition } from '../constants/categories';
 import { colors } from '../theme/colors';
+import { useTheme } from '../context/ThemeContext';
 import { spacing, radii } from '../theme/spacing';
 import { typography } from '../theme/typography';
 
@@ -24,6 +25,7 @@ export function CategoryPicker({
   onSelectCategory,
   error,
 }: CategoryPickerProps) {
+  useTheme();
   return (
     <View style={styles.container}>
       <Text style={styles.label}>Category</Text>
@@ -61,7 +63,6 @@ export function CategoryPicker({
                   styles.chipText,
                   isSelected && { color: cat.color, fontWeight: '700' },
                 ]}
-                numberOfLines={1}
               >
                 {cat.name}
               </Text>
@@ -92,6 +93,7 @@ const styles = createThemedStyles(() => ({
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
+    maxWidth: '100%',
     paddingVertical: spacing.xs + 2,
     paddingHorizontal: spacing.sm + 2,
     borderRadius: radii.md,
@@ -100,6 +102,7 @@ const styles = createThemedStyles(() => ({
     borderColor: colors.border,
   },
   iconCircle: {
+    flexShrink: 0,
     width: 24,
     height: 24,
     borderRadius: 12,
@@ -109,8 +112,10 @@ const styles = createThemedStyles(() => ({
   },
   chipText: {
     ...typography.caption,
-    fontWeight: '500',
+    fontWeight: '600',
     color: colors.textSecondary,
+    flexShrink: 1,
+    includeFontPadding: false,
   },
   errorText: {
     ...typography.caption,
