@@ -141,7 +141,7 @@ describe('Push Notifications Backend Tests', () => {
 
   describe('Payer Exclusion and Expense Notification Recipients', () => {
     it('should exclude the payer and only notify pending participants on expense creation', async () => {
-      const sendSpy = jest.spyOn(PushNotificationService, 'sendNotification').mockResolvedValue();
+      const sendSpy = jest.spyOn(PushNotificationService, 'sendNotification').mockResolvedValue(0);
 
       const mockExpense: any = {
         _id: 'exp_001',
@@ -177,7 +177,7 @@ describe('Push Notifications Backend Tests', () => {
     });
 
     it('should notify participants again on expense resubmission with updated revision', async () => {
-      const sendSpy = jest.spyOn(PushNotificationService, 'sendNotification').mockResolvedValue();
+      const sendSpy = jest.spyOn(PushNotificationService, 'sendNotification').mockResolvedValue(0);
 
       const mockExpense: any = {
         _id: 'exp_001',
@@ -203,7 +203,7 @@ describe('Push Notifications Backend Tests', () => {
     });
 
     it('should notify the payer when an expense is rejected by a participant', async () => {
-      const sendSpy = jest.spyOn(PushNotificationService, 'sendNotification').mockResolvedValue();
+      const sendSpy = jest.spyOn(PushNotificationService, 'sendNotification').mockResolvedValue(0);
 
       const mockExpense: any = {
         _id: 'exp_001',
@@ -230,7 +230,7 @@ describe('Push Notifications Backend Tests', () => {
     });
 
     it('should notify the payer on unanimous rejection with restriction notice', async () => {
-      const sendSpy = jest.spyOn(PushNotificationService, 'sendNotification').mockResolvedValue();
+      const sendSpy = jest.spyOn(PushNotificationService, 'sendNotification').mockResolvedValue(0);
 
       const mockExpense: any = {
         _id: 'exp_001',
@@ -257,7 +257,7 @@ describe('Push Notifications Backend Tests', () => {
     });
 
     it('should notify the payer when an expense is confirmed', async () => {
-      const sendSpy = jest.spyOn(PushNotificationService, 'sendNotification').mockResolvedValue();
+      const sendSpy = jest.spyOn(PushNotificationService, 'sendNotification').mockResolvedValue(0);
 
       const mockExpense: any = {
         _id: 'exp_001',
@@ -279,7 +279,7 @@ describe('Push Notifications Backend Tests', () => {
 
   describe('Settlement and Room Event Notification Recipients', () => {
     it('should notify the receiver when a settlement is requested', async () => {
-      const sendSpy = jest.spyOn(PushNotificationService, 'sendNotification').mockResolvedValue();
+      const sendSpy = jest.spyOn(PushNotificationService, 'sendNotification').mockResolvedValue(0);
 
       const mockSettlement: any = {
         _id: 'settle_001',
@@ -303,7 +303,7 @@ describe('Push Notifications Backend Tests', () => {
     });
 
     it('should notify the debtor when a settlement is verified', async () => {
-      const sendSpy = jest.spyOn(PushNotificationService, 'sendNotification').mockResolvedValue();
+      const sendSpy = jest.spyOn(PushNotificationService, 'sendNotification').mockResolvedValue(0);
 
       const mockSettlement: any = {
         _id: 'settle_001',
@@ -322,7 +322,7 @@ describe('Push Notifications Backend Tests', () => {
     });
 
     it('should notify the debtor when a settlement is rejected with reason', async () => {
-      const sendSpy = jest.spyOn(PushNotificationService, 'sendNotification').mockResolvedValue();
+      const sendSpy = jest.spyOn(PushNotificationService, 'sendNotification').mockResolvedValue(0);
 
       const mockSettlement: any = {
         _id: 'settle_001',
@@ -346,7 +346,7 @@ describe('Push Notifications Backend Tests', () => {
     });
 
     it('should notify the receiver when a settlement is cancelled by debtor', async () => {
-      const sendSpy = jest.spyOn(PushNotificationService, 'sendNotification').mockResolvedValue();
+      const sendSpy = jest.spyOn(PushNotificationService, 'sendNotification').mockResolvedValue(0);
 
       const mockSettlement: any = {
         _id: 'settle_001',
@@ -365,7 +365,7 @@ describe('Push Notifications Backend Tests', () => {
     });
 
     it('should notify room admin when a new member joins via invite', async () => {
-      const sendSpy = jest.spyOn(PushNotificationService, 'sendNotification').mockResolvedValue();
+      const sendSpy = jest.spyOn(PushNotificationService, 'sendNotification').mockResolvedValue(0);
 
       await PushNotificationService.notifyMemberJoined(
         'room_001',
@@ -382,7 +382,7 @@ describe('Push Notifications Backend Tests', () => {
     });
 
     it('should notify removed member when they are removed by admin', async () => {
-      const sendSpy = jest.spyOn(PushNotificationService, 'sendNotification').mockResolvedValue();
+      const sendSpy = jest.spyOn(PushNotificationService, 'sendNotification').mockResolvedValue(0);
 
       await PushNotificationService.notifyMemberRemoved('room_001', 'Hostel 404', 'user_2');
 
@@ -464,6 +464,27 @@ describe('Push Notifications Backend Tests', () => {
           $set: expect.objectContaining({ isActive: false }),
         })
       );
+    });
+
+    it('counts an accepted recipient once even when Expo accepts multiple devices', async () => {
+      (NotificationLog.findOne as jest.Mock).mockResolvedValue(null);
+      (DeviceToken.find as jest.Mock).mockResolvedValue([
+        { userId: 'user_2', pushToken: 'ExponentPushToken[first_device]' },
+        { userId: 'user_2', pushToken: 'ExponentPushToken[second_device]' },
+      ]);
+      jest.spyOn(PushNotificationService, 'sendMessagesToExpo').mockResolvedValue([
+        { status: 'ok', id: 'first' }, { status: 'ok', id: 'second' },
+      ]);
+      jest.spyOn(PushNotificationService, 'scheduleReceiptCheck').mockImplementation(() => {});
+      const accepted = await PushNotificationService.sendNotification({
+        recipientIds: ['user_2', 'user_3'],
+        dedupKeyPrefix: 'test:acceptance',
+        type: 'PAYMENT_REMINDER',
+        title: 'Title',
+        body: 'Body',
+        data: {},
+      });
+      expect(accepted).toBe(1);
     });
 
     it('should never crash when sendMessagesToExpo throws network error', async () => {

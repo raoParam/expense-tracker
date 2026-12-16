@@ -1,5 +1,5 @@
 import { createThemedStyles } from '../../../src/theme/themed-styles';
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -12,12 +12,13 @@ import {
   TouchableOpacity,
   RefreshControl,
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SharedExpense, ExpenseClientService } from '../../../src/services/expense-client';
 import { useAuth } from '../../../src/context/AuthContext';
 import { Card } from '../../../src/components/Card';
 import { Button } from '../../../src/components/Button';
+import { PaymentReminderAction } from '../../../src/components/PaymentReminderAction';
 import { FormField } from '../../../src/components/FormField';
 import { ConfirmationDialog } from '../../../src/components/ConfirmationDialog';
 import { KeyboardComposerModal } from '../../../src/components/KeyboardComposerModal';
@@ -77,9 +78,9 @@ export default function SharedExpenseDetailScreen() {
     }
   }, [expenseId]);
 
-  useEffect(() => {
-    fetchExpense();
-  }, [fetchExpense]);
+  useFocusEffect(useCallback(() => {
+    void fetchExpense();
+  }, [fetchExpense]));
 
   const isPayer = Boolean(user && expense && expense.payerId === user.uid);
   const userParticipant = expense?.participants.find((p) => p.userId === user?.uid);
@@ -529,6 +530,10 @@ export default function SharedExpenseDetailScreen() {
             />
           </View>
         </View>
+      )}
+
+      {isPayer && expense.status === 'confirmed' && (
+        <PaymentReminderAction key={expense._id} expense={expense} />
       )}
 
       {/* Payer Actions: Edit/Resubmit & Cancel */}

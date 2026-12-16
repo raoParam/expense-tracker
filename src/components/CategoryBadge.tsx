@@ -1,6 +1,6 @@
 import { createThemedStyles } from '../theme/themed-styles';
 import React from 'react';
-import { View, Text, StyleSheet, ViewStyle } from 'react-native';
+import { View, Text, ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { getCategoryById } from '../constants/categories';
 import { spacing, radii } from '../theme/spacing';
@@ -58,6 +58,9 @@ const styles = createThemedStyles(() => ({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
+    maxWidth: '100%',
+    flexShrink: 1,
+    minWidth: 0,
     paddingVertical: spacing.xs,
     paddingHorizontal: spacing.sm + 2,
     borderRadius: radii.full,
@@ -67,11 +70,14 @@ const styles = createThemedStyles(() => ({
     paddingHorizontal: spacing.xs + 2,
   },
   icon: {
-    marginRight: 4,
+    flexShrink: 0,
+    marginRight: spacing.xs,
   },
   text: {
     ...typography.caption,
     fontWeight: '600',
+    flexShrink: 1,
+    minWidth: 0,
   },
   textSmall: {
     fontSize: 11,

@@ -4,7 +4,6 @@ import {
   TouchableOpacity,
   View,
   Text,
-  StyleSheet,
   ViewStyle,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -48,11 +47,12 @@ export function ExpenseRow({ expense, onPress, style }: ExpenseRowProps) {
         <Text style={styles.title} numberOfLines={1}>
           {expense.title}
         </Text>
-        <View style={styles.subRow}>
-          <Text style={styles.categoryName}>{category.name}</Text>
-          <Text style={styles.dot}>•</Text>
-          <Text style={styles.date}>{formatDisplayDate(expense.expenseDate)}</Text>
-        </View>
+        <Text style={styles.categoryName} numberOfLines={1}>
+          {category.name}
+        </Text>
+        <Text style={styles.date} numberOfLines={2}>
+          {formatDisplayDate(expense.expenseDate)}
+        </Text>
         {expense.description ? (
           <Text style={styles.description} numberOfLines={1}>
             {expense.description}
@@ -65,6 +65,7 @@ export function ExpenseRow({ expense, onPress, style }: ExpenseRowProps) {
           amountPaise={expense.amountPaise}
           variant="medium"
           color={colors.textPrimary}
+          style={styles.amount}
         />
         <Ionicons
           name="chevron-forward"
@@ -90,6 +91,7 @@ const styles = createThemedStyles(() => ({
     marginBottom: spacing.sm,
   },
   iconContainer: {
+    flexShrink: 0,
     width: 44,
     height: 44,
     borderRadius: radii.md,
@@ -99,6 +101,7 @@ const styles = createThemedStyles(() => ({
   },
   detailsContainer: {
     flex: 1,
+    minWidth: 0,
     marginRight: spacing.sm,
   },
   title: {
@@ -106,20 +109,11 @@ const styles = createThemedStyles(() => ({
     color: colors.textPrimary,
     fontWeight: '600',
   },
-  subRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 2,
-  },
   categoryName: {
     ...typography.caption,
     color: colors.textSecondary,
     fontWeight: '500',
-  },
-  dot: {
-    ...typography.caption,
-    color: colors.textMuted,
-    marginHorizontal: 4,
+    marginTop: spacing.xxs,
   },
   date: {
     ...typography.caption,
@@ -128,15 +122,22 @@ const styles = createThemedStyles(() => ({
   description: {
     ...typography.caption,
     color: colors.textSecondary,
-    marginTop: 2,
+    marginTop: spacing.xxs,
     fontStyle: 'italic',
   },
   amountContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     flexShrink: 0,
+    maxWidth: '55%',
+  },
+  amount: {
+    flexShrink: 1,
+    minWidth: 0,
+    textAlign: 'right',
   },
   chevron: {
-    marginLeft: 4,
+    flexShrink: 0,
+    marginLeft: spacing.xs,
   },
 }));

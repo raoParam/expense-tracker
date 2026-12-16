@@ -317,6 +317,10 @@ export const NotificationService = {
       };
     }
 
+    if (type === 'PAYMENT_REMINDER' && roomId) {
+      return { route: `/rooms/${roomId}`, params: { tab: 'settlements' } };
+    }
+
     // Route directly to expense detail / acknowledgement screen if expenseId is present
     if (expenseId) {
       return {

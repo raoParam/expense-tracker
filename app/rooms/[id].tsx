@@ -5,6 +5,7 @@ import {
   Text,
   StyleSheet,
   ScrollView,
+  FlatList,
   ActivityIndicator,
   Alert,
   Share,
@@ -20,7 +21,7 @@ import {
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Room, RoomMember, RoomClientService, InvitationInfo } from '../../src/services/room-service';
-import { ExpenseClientService, SharedExpense } from '../../src/services/expense-client';
+import { RoomExpensePagination, SharedExpense } from '../../src/services/expense-client';
 import {
   BalanceClientService,
   RoomBalancesResult,
@@ -59,8 +60,16 @@ interface SettleUpTarget {
   edgeId?: string;
 }
 
+function ExpenseSeparator() {
+  return <View style={{ height: spacing.sm }} />;
+}
+
 export default function RoomDetailScreen() {
   const { id, tab } = useLocalSearchParams<{ id: string; tab?: RoomTab }>();
+  return <RoomDetail key={id} id={id} tab={tab} />;
+}
+
+function RoomDetail({ id, tab }: { id: string; tab?: RoomTab }) {
   const router = useRouter();
   const { user } = useAuth();
   const { width: windowWidth } = useWindowDimensions();
@@ -78,6 +87,10 @@ export default function RoomDetailScreen() {
   // Room data
   const [room, setRoom] = useState<Room | null>(null);
   const [expenses, setExpenses] = useState<SharedExpense[]>([]);
+  const pagination = useRef<RoomExpensePagination | null>(null);
+  const [hasMoreExpenses, setHasMoreExpenses] = useState(false);
+  const [loadingMoreExpenses, setLoadingMoreExpenses] = useState(false);
+  const [expensePageError, setExpensePageError] = useState<string | null>(null);
   const [balancesData, setBalancesData] = useState<RoomBalancesResult | null>(null);
   const [settlementsData, setSettlementsData] = useState<SuggestedSettlementsResult | null>(null);
   const [roomSettlements, setRoomSettlements] = useState<SettlementModel[]>([]);
@@ -111,6 +124,11 @@ export default function RoomDetailScreen() {
 
   const fetchRoomData = useCallback(async (isRefresh = false) => {
     if (!id) return;
+    const current = new RoomExpensePagination(id);
+    pagination.current = current;
+    setHasMoreExpenses(false);
+    setLoadingMoreExpenses(false);
+    setExpensePageError(null);
     if (isRefresh) {
       setRefreshing(true);
     } else {
@@ -121,24 +139,53 @@ export default function RoomDetailScreen() {
     try {
       const [roomRes, expRes, balRes, setRes, settlementsRes] = await Promise.all([
         RoomClientService.getRoomById(id),
-        ExpenseClientService.listRoomExpenses(id).catch(() => []),
+        current.loadNext(),
         BalanceClientService.getRoomBalances(id).catch(() => null),
         BalanceClientService.getSuggestedSettlements(id).catch(() => null),
         SettlementClientService.listRoomSettlements(id).catch(() => []),
       ]);
 
+      if (pagination.current !== current || !expRes) return;
       setRoom(roomRes);
-      setExpenses(expRes);
+      setExpenses(expRes.items);
+      setHasMoreExpenses(expRes.hasMore);
       setBalancesData(balRes);
       setSettlementsData(setRes);
       setRoomSettlements(settlementsRes);
     } catch (err: any) {
-      setError(err?.message || 'Failed to load room details.');
+      if (pagination.current === current) setError(err?.message || 'Failed to load room details.');
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (pagination.current === current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [id]);
+
+  const loadMoreExpenses = async (retry = false) => {
+    const current = pagination.current;
+    if (!current || loading || refreshing || (expensePageError && !retry)) return;
+    const request = current.loadNext();
+    if (!request) return;
+    setLoadingMoreExpenses(true);
+    setExpensePageError(null);
+    try {
+      const page = await request;
+      if (pagination.current !== current) return;
+      setExpenses((items) => {
+        const byId = new Map(items.map((item) => [item._id, item]));
+        for (const item of page.items) byId.set(item._id, item);
+        return [...byId.values()];
+      });
+      setHasMoreExpenses(page.hasMore);
+    } catch (err) {
+      if (pagination.current === current) {
+        setExpensePageError(err instanceof Error ? err.message : 'Failed to load more expenses.');
+      }
+    } finally {
+      if (pagination.current === current) setLoadingMoreExpenses(false);
+    }
+  };
 
   // Room details can remain mounted while a child screen is pushed. Refresh
   // on focus so confirmed expenses and verified settlements are never shown
@@ -169,7 +216,7 @@ export default function RoomDetailScreen() {
       id: 'expenses',
       label: 'Expenses',
       icon: 'receipt-outline',
-      badge: expenses.length > 0 ? expenses.length : undefined,
+      badge: hasMoreExpenses ? `${expenses.length}+` : expenses.length || undefined,
     },
     {
       id: 'balances',
@@ -407,107 +454,102 @@ export default function RoomDetailScreen() {
   }
 
   // Sub-renderers for each tab page
-  const renderExpensesTab = () => (
-    <View style={styles.tabSection}>
-      {expenses.length === 0 ? (
-        <Card style={styles.emptyCard}>
-          <Ionicons name="receipt-outline" size={48} color={colors.textMuted} />
-          <Text style={styles.emptyTitle}>No Shared Expenses Yet</Text>
-          <Text style={styles.emptyDesc}>
-            Split mess bills, groceries, electricity, or outing expenses with your roommates.
-          </Text>
-          {room.status === 'active' && (
-            <Button
-              title="Add First Shared Expense"
-              onPress={() => router.push(`/rooms/expenses/create?roomId=${room._id}` as any)}
-              style={styles.emptyActionBtn}
-            />
-          )}
-        </Card>
-      ) : (
-        expenses.map((exp) => {
-          const isPayer = exp.payerId === user?.uid;
-          const pendingCount = exp.participants.filter((p) => p.status === 'pending').length;
-          const participation = getSharedExpenseParticipation(exp, user?.uid);
-
-          return (
-            <TouchableOpacity
-              key={exp._id}
-              activeOpacity={0.7}
-              onPress={() => router.push(`/rooms/expenses/${exp._id}` as any)}
-            >
-              <Card style={styles.expenseItemCard}>
-                <View style={styles.expenseItemHeader}>
-                  <View style={styles.expenseTitleCol}>
-                    <Text style={styles.expenseItemTitle}>{exp.title || 'Shared Expense'}</Text>
-                    <Text style={styles.expenseItemPayer}>
-                      {isPayer
-                        ? 'Paid by you'
-                        : `Paid by ${exp.participants.find((p) => p.userId === exp.payerId)?.displayName || 'Roommate'}`}
-                    </Text>
-                  </View>
-
-                  <View style={styles.expenseAmountCol}>
-                    <Text style={styles.expenseItemAmount}>₹{paiseToRupees(exp.amountPaise)}</Text>
-                    {!isPayer && participation.kind === 'participant' && (
-                      <Text style={styles.expenseUserShare}>
-                        {participation.involvementLabel}
-                      </Text>
-                    )}
-                    {!isPayer && participation.kind === 'not-involved' && (
-                      <Text style={styles.expenseUserShare}>Not involved</Text>
-                    )}
-                  </View>
-                </View>
-
-                {participation.responseLabel ? (
-                  <Text style={styles.expenseAcknowledgement} accessibilityLabel={participation.responseLabel}>
-                    {participation.responseLabel}
-                  </Text>
-                ) : null}
-
-                <View style={styles.expenseItemFooter}>
-                  <View
-                    style={[
-                      styles.expStatusBadge,
-                      exp.status === 'confirmed'
-                        ? styles.statusConfirmed
-                        : exp.status === 'rejected'
-                        ? styles.statusRejected
-                        : exp.status === 'cancelled'
-                        ? styles.statusCancelled
-                        : styles.statusPending,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.expStatusBadgeText,
-                        exp.status === 'confirmed'
-                          ? styles.statusConfirmedText
-                          : exp.status === 'rejected'
-                          ? styles.statusRejectedText
-                          : exp.status === 'cancelled'
-                          ? styles.statusCancelledText
-                          : styles.statusPendingText,
-                      ]}
-                    >
-                      {exp.status === 'pending'
-                        ? `Pending (${pendingCount} left)`
-                        : exp.status.toUpperCase()}
-                    </Text>
-                  </View>
-
-                  <Text style={styles.expenseDate}>
-                    {new Date(exp.createdAt).toLocaleDateString()}
-                  </Text>
-                </View>
-              </Card>
-            </TouchableOpacity>
-          );
-        })
+  const emptyExpenses = (
+    <Card style={styles.emptyCard}>
+      <Ionicons name="receipt-outline" size={48} color={colors.textMuted} />
+      <Text style={styles.emptyTitle}>No Shared Expenses Yet</Text>
+      <Text style={styles.emptyDesc}>
+        Split mess bills, groceries, electricity, or outing expenses with your roommates.
+      </Text>
+      {room.status === 'active' && (
+        <Button
+          title="Add First Shared Expense"
+          onPress={() => router.push(`/rooms/expenses/create?roomId=${room._id}` as any)}
+          style={styles.emptyActionBtn}
+        />
       )}
-    </View>
+    </Card>
   );
+
+  const renderExpense = ({ item: exp }: { item: SharedExpense }) => {
+    const isPayer = exp.payerId === user?.uid;
+    const pendingCount = exp.participants.filter((p) => p.status === 'pending').length;
+    const participation = getSharedExpenseParticipation(exp, user?.uid);
+
+    return (
+      <TouchableOpacity
+        activeOpacity={0.7}
+        onPress={() => router.push(`/rooms/expenses/${exp._id}` as any)}
+      >
+        <Card style={styles.expenseItemCard}>
+          <View style={styles.expenseItemHeader}>
+            <View style={styles.expenseTitleCol}>
+              <Text style={styles.expenseItemTitle}>{exp.title || 'Shared Expense'}</Text>
+              <Text style={styles.expenseItemPayer}>
+                {isPayer
+                  ? 'Paid by you'
+                  : `Paid by ${exp.participants.find((p) => p.userId === exp.payerId)?.displayName || 'Roommate'}`}
+              </Text>
+            </View>
+
+            <View style={styles.expenseAmountCol}>
+              <Text style={styles.expenseItemAmount}>₹{paiseToRupees(exp.amountPaise)}</Text>
+              {!isPayer && participation.kind === 'participant' && (
+                <Text style={styles.expenseUserShare}>
+                  {participation.involvementLabel}
+                </Text>
+              )}
+              {!isPayer && participation.kind === 'not-involved' && (
+                <Text style={styles.expenseUserShare}>Not involved</Text>
+              )}
+            </View>
+          </View>
+
+          {participation.responseLabel ? (
+            <Text style={styles.expenseAcknowledgement} accessibilityLabel={participation.responseLabel}>
+              {participation.responseLabel}
+            </Text>
+          ) : null}
+
+          <View style={styles.expenseItemFooter}>
+            <View
+              style={[
+                styles.expStatusBadge,
+                exp.status === 'confirmed'
+                  ? styles.statusConfirmed
+                  : exp.status === 'rejected'
+                  ? styles.statusRejected
+                  : exp.status === 'cancelled'
+                  ? styles.statusCancelled
+                  : styles.statusPending,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.expStatusBadgeText,
+                  exp.status === 'confirmed'
+                    ? styles.statusConfirmedText
+                    : exp.status === 'rejected'
+                    ? styles.statusRejectedText
+                    : exp.status === 'cancelled'
+                    ? styles.statusCancelledText
+                    : styles.statusPendingText,
+                ]}
+              >
+                {exp.status === 'pending'
+                  ? `Pending (${pendingCount} left)`
+                  : exp.status.toUpperCase()}
+              </Text>
+            </View>
+
+            <Text style={styles.expenseDate}>
+              {new Date(exp.createdAt).toLocaleDateString()}
+            </Text>
+          </View>
+        </Card>
+      </TouchableOpacity>
+    );
+  };
 
   const renderBalancesTab = () => (
     <View style={styles.tabSection}>
@@ -1100,16 +1142,30 @@ export default function RoomDetailScreen() {
         style={styles.pager}
       >
         {/* Page 0: Expenses */}
-        <ScrollView
+        <FlatList
           style={{ width: containerWidth }}
-          contentContainerStyle={styles.tabScrollContent}
-          refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={() => fetchRoomData(true)} />
+          contentContainerStyle={[styles.tabScrollContent, styles.tabSection]}
+          data={expenses}
+          keyExtractor={(expense) => expense._id}
+          renderItem={renderExpense}
+          ListEmptyComponent={emptyExpenses}
+          ItemSeparatorComponent={ExpenseSeparator}
+          ListFooterComponent={
+            loadingMoreExpenses ? (
+              <ActivityIndicator size="small" color={colors.primary} accessibilityLabel="Loading more expenses" />
+            ) : expensePageError ? (
+              <View style={styles.tabSection}>
+                <Text style={styles.errorText}>{expensePageError}</Text>
+                <Button title="Retry" onPress={() => loadMoreExpenses(true)} variant="outline" />
+              </View>
+            ) : null
           }
+          refreshing={refreshing}
+          onRefresh={() => fetchRoomData(true)}
+          onEndReached={() => { if (activeTab === 'expenses' && hasMoreExpenses) void loadMoreExpenses(); }}
+          onEndReachedThreshold={0.4}
           showsVerticalScrollIndicator={false}
-        >
-          {renderExpensesTab()}
-        </ScrollView>
+        />
 
         {/* Page 1: Balances */}
         <ScrollView

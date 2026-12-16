@@ -1,4 +1,4 @@
-import { ExpenseClientService } from '../src/services/expense-client';
+import { ExpenseClientService, RoomExpensePagination } from '../src/services/expense-client';
 import { BalanceClientService } from '../src/services/balance-client';
 import * as apiClient from '../src/services/api-client';
 
@@ -38,16 +38,60 @@ describe('ExpenseClientService & BalanceClientService', () => {
       expect(result).toEqual(mockCreated);
     });
 
-    test('listRoomExpenses calls GET /rooms/:roomId/expenses', async () => {
-      const mockList = [{ _id: 'exp_123', amountPaise: 50000 }];
-      mockApiRequest.mockResolvedValueOnce({ count: 1, expenses: mockList });
-
-      const result = await ExpenseClientService.listRoomExpenses('room_456');
-
-      expect(mockApiRequest).toHaveBeenCalledWith('/rooms/room_456/expenses', {
+    test('requests ten expenses with the active cursor and status', async () => {
+      const page = { items: [], nextCursor: null, hasMore: false };
+      mockApiRequest.mockResolvedValueOnce(page);
+      await expect(ExpenseClientService.listRoomExpenses('room_456', 'cursor+1', 'confirmed')).resolves.toEqual(page);
+      expect(mockApiRequest).toHaveBeenCalledWith('/rooms/room_456/expenses?limit=10&cursor=cursor%2B1&status=confirmed', {
         method: 'GET',
       });
-      expect(result).toEqual(mockList);
+    });
+
+    test('handles a legacy server response as a retryable error', async () => {
+      mockApiRequest.mockResolvedValueOnce({ count: 1, expenses: [{ _id: 'expense' }] });
+      await expect(ExpenseClientService.listRoomExpenses('room_456')).rejects.toThrow('Please try again');
+    });
+
+    test('blocks repeated requests while loading, retries the same cursor on failure and stops at the end', async () => {
+      const first = { items: [{ _id: 'first' }], nextCursor: 'next', hasMore: true };
+      const last = { items: [{ _id: 'last' }], nextCursor: null, hasMore: false };
+      mockApiRequest.mockResolvedValueOnce(first).mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce(last);
+      const pagination = new RoomExpensePagination('room_456');
+      const initial = pagination.loadNext();
+      expect(pagination.loadNext()).toBeUndefined();
+      await expect(initial).resolves.toEqual(first);
+      const next = pagination.loadNext();
+      expect(pagination.loadNext()).toBeUndefined();
+      await expect(next).rejects.toThrow('Offline');
+      await expect(pagination.loadNext()).resolves.toEqual(last);
+      expect(mockApiRequest.mock.calls.map(([url]) => url)).toEqual([
+        '/rooms/room_456/expenses?limit=10',
+        '/rooms/room_456/expenses?limit=10&cursor=next',
+        '/rooms/room_456/expenses?limit=10&cursor=next',
+      ]);
+      expect(pagination.loadNext()).toBeUndefined();
+    });
+
+    test('a fresh pagination starts from the top and stops for an empty room', async () => {
+      const empty = { items: [], nextCursor: null, hasMore: false };
+      mockApiRequest.mockResolvedValueOnce(empty).mockResolvedValueOnce(empty);
+      const first = new RoomExpensePagination('room_456');
+      await expect(first.loadNext()).resolves.toEqual(empty);
+      expect(first.loadNext()).toBeUndefined();
+      await expect(new RoomExpensePagination('room_456').loadNext()).resolves.toEqual(empty);
+      expect(mockApiRequest).toHaveBeenNthCalledWith(2, '/rooms/room_456/expenses?limit=10', { method: 'GET' });
+    });
+
+    test('reads and sends payment reminders using the authenticated expense API', async () => {
+      const status = { outstandingCount: 1, eligibleCount: 1, nextAllowedAt: null };
+      const result = { ...status, eligibleCount: 0, attemptedCount: 1, sentCount: 1 };
+      mockApiRequest.mockResolvedValueOnce(status).mockResolvedValueOnce(result);
+      await expect(ExpenseClientService.getPaymentReminderStatus('expense')).resolves.toEqual(status);
+      await expect(ExpenseClientService.remindPendingMembers('expense')).resolves.toEqual(result);
+      expect(mockApiRequest.mock.calls).toEqual([
+        ['/expenses/expense/payment-reminders', { method: 'GET' }],
+        ['/expenses/expense/payment-reminders', { method: 'POST' }],
+      ]);
     });
 
     test('acknowledgeExpense calls POST /expenses/:expenseId/acknowledge', async () => {

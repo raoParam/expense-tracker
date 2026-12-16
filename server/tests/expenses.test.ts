@@ -2,6 +2,8 @@ import express from 'express';
 import request from 'supertest';
 import { createApp } from '../src/app';
 import { ExpenseService } from '../src/services/expenseService';
+import { PaymentReminderService } from '../src/services/paymentReminderService';
+import { AppError } from '../src/middleware/errorHandler';
 import { BalanceService } from '../src/services/balanceService';
 import admin from 'firebase-admin';
 
@@ -24,6 +26,7 @@ jest.mock('firebase-admin', () => {
 // Mock services
 jest.mock('../src/services/expenseService');
 jest.mock('../src/services/balanceService');
+jest.mock('../src/services/paymentReminderService');
 
 describe('Expense & Balance API Endpoints', () => {
   let app: express.Express;
@@ -114,6 +117,30 @@ describe('Expense & Balance API Endpoints', () => {
   });
 
   describe('GET /api/v1/rooms/:roomId/expenses', () => {
+    test('passes the page limit, cursor and status to the expense service', async () => {
+      const cursor = '2026-12-01T00:00:00.000Z_607f1f77bcf86cd799439099';
+      const page = { items: [], nextCursor: null, hasMore: false };
+      jest.mocked(ExpenseService.getRoomExpensePage).mockResolvedValueOnce(page);
+      const res = await request(app)
+        .get('/api/v1/rooms/507f1f77bcf86cd799439011/expenses')
+        .query({ limit: '10', cursor, status: 'confirmed' })
+        .set('Authorization', 'Bearer valid-token');
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(page);
+      expect(ExpenseService.getRoomExpensePage).toHaveBeenCalledWith(
+        mockUser.uid, '507f1f77bcf86cd799439011', 10, cursor, 'confirmed'
+      );
+    });
+
+    test.each(['0', '51', '1.5', 'no'])('rejects an invalid page limit (%s)', async (limit) => {
+      const res = await request(app)
+        .get('/api/v1/rooms/507f1f77bcf86cd799439011/expenses')
+        .query({ limit })
+        .set('Authorization', 'Bearer valid-token');
+      expect(res.status).toBe(400);
+      expect(ExpenseService.getRoomExpensePage).not.toHaveBeenCalled();
+    });
+
     test('returns expense list for room', async () => {
       const mockExpenses = [
         {
@@ -136,6 +163,24 @@ describe('Expense & Balance API Endpoints', () => {
       expect(res.status).toBe(200);
       expect(res.body.count).toBe(1);
       expect(res.body.expenses[0].title).toBe('Dinner at Mess');
+    });
+  });
+
+  describe('payment reminder endpoints', () => {
+    const url = '/api/v1/expenses/607f1f77bcf86cd799439099/payment-reminders';
+
+    test('requires authentication', async () => {
+      expect((await request(app).post(url)).status).toBe(401);
+      expect(PaymentReminderService.send).not.toHaveBeenCalled();
+    });
+
+    test('preserves the cooldown status and next allowed timestamp', async () => {
+      const details = { outstandingCount: 1, eligibleCount: 0, nextAllowedAt: '2026-12-17T12:00:00.000Z' };
+      jest.mocked(PaymentReminderService.send).mockRejectedValueOnce(new AppError('Cooldown', 429, 'PAYMENT_REMINDER_COOLDOWN', details));
+      const res = await request(app).post(url).set('Authorization', 'Bearer valid-token');
+      expect(res.status).toBe(429);
+      expect(res.body.error).toMatchObject({ code: 'PAYMENT_REMINDER_COOLDOWN', details });
+      expect(PaymentReminderService.send).toHaveBeenCalledWith(mockUser.uid, '607f1f77bcf86cd799439099');
     });
   });
 

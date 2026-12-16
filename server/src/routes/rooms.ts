@@ -241,10 +241,22 @@ router.post(
 /**
  * GET /api/v1/rooms/:roomId/expenses — List room expenses
  */
-router.get('/:roomId/expenses', async (req: Request, res: Response, next: NextFunction) => {
+const expenseListSchema = {
+  query: z.object({
+    status: z.string().optional(),
+    limit: z.string().regex(/^\d{1,2}$/).transform(Number).pipe(z.number().int().min(1).max(50)).optional(),
+    cursor: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z_[a-f\d]{24}$/i).optional(),
+  }),
+};
+
+router.get('/:roomId/expenses', validateRequest(expenseListSchema), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const roomId = Array.isArray(req.params.roomId) ? req.params.roomId[0] : req.params.roomId;
-    const status = req.query.status as string | undefined;
+    const { status, limit, cursor } = req.query as unknown as z.infer<typeof expenseListSchema.query>;
+    if (limit !== undefined || cursor !== undefined) {
+      res.status(200).json(await ExpenseService.getRoomExpensePage(req.user!.uid, roomId, limit ?? 10, cursor, status));
+      return;
+    }
     const expenses = await ExpenseService.getRoomExpenses(req.user!.uid, roomId, status);
     res.status(200).json({
       count: expenses.length,

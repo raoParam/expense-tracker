@@ -13,6 +13,7 @@ export interface IExpenseParticipant {
   acknowledgedAt?: Date;
   rejectionReason?: string;
   rejectedAt?: Date;
+  lastPaymentReminderAt?: Date;
 }
 
 export interface IExpense extends Document {
@@ -49,6 +50,7 @@ const ExpenseParticipantSchema = new Schema<IExpenseParticipant>(
     acknowledgedAt: { type: Date },
     rejectionReason: { type: String, maxlength: 300 },
     rejectedAt: { type: Date },
+    lastPaymentReminderAt: { type: Date },
   },
   { _id: false }
 );
@@ -96,8 +98,8 @@ const ExpenseSchema = new Schema<IExpense>(
 );
 
 // Compound indexes for performant querying
-ExpenseSchema.index({ roomId: 1, createdAt: -1 });
-ExpenseSchema.index({ roomId: 1, status: 1 });
+ExpenseSchema.index({ roomId: 1, createdAt: -1, _id: -1 });
+ExpenseSchema.index({ roomId: 1, status: 1, createdAt: -1, _id: -1 });
 ExpenseSchema.index({ 'participants.userId': 1, status: 1 });
 ExpenseSchema.index({ idempotencyKey: 1, payerId: 1 }, { unique: true, sparse: true });
 

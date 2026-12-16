@@ -1,4 +1,4 @@
-import mongoose from 'mongoose';
+import mongoose, { FilterQuery } from 'mongoose';
 import { Expense, IExpense, SplitType } from '../models/Expense';
 import { Room } from '../models/Room';
 import { UserRestriction } from '../models/UserRestriction';
@@ -7,6 +7,24 @@ import { AppError } from '../middleware/errorHandler';
 import { calculateShares, SplitInputItem } from './splitCalculator';
 import { PushNotificationService } from './pushNotificationService';
 import { SettlementGraphService } from './settlementGraphService';
+
+async function roomExpenseFilter(callerId: string, roomId: string, status?: string): Promise<FilterQuery<IExpense>> {
+  if (!mongoose.Types.ObjectId.isValid(roomId)) {
+    throw new AppError('Invalid room ID', 400, 'INVALID_ROOM_ID');
+  }
+  const room = await Room.findById(roomId);
+  if (!room) {
+    throw new AppError('Room not found', 404, 'ROOM_NOT_FOUND');
+  }
+  if (!room.members.some((member) => member.userId === callerId)) {
+    throw new AppError('You are not authorized to view expenses for this room', 403, 'NOT_ROOM_MEMBER');
+  }
+  const filter: FilterQuery<IExpense> = { roomId: room._id };
+  if (status && ['pending', 'confirmed', 'rejected', 'cancelled'].includes(status)) {
+    filter.status = status;
+  }
+  return filter;
+}
 
 export interface CreateExpenseDTO {
   roomId: string;
@@ -170,26 +188,32 @@ export const ExpenseService = {
     roomId: string,
     statusFilter?: string
   ): Promise<IExpense[]> {
-    if (!mongoose.Types.ObjectId.isValid(roomId)) {
-      throw new AppError('Invalid room ID', 400, 'INVALID_ROOM_ID');
-    }
+    const filter = await roomExpenseFilter(callerId, roomId, statusFilter);
+    return Expense.find(filter).sort({ createdAt: -1, _id: -1 });
+  },
 
-    const room = await Room.findById(roomId);
-    if (!room) {
-      throw new AppError('Room not found', 404, 'ROOM_NOT_FOUND');
+  async getRoomExpensePage(callerId: string, roomId: string, limit: number, cursor?: string, status?: string) {
+    const filter = await roomExpenseFilter(callerId, roomId, status);
+    if (cursor) {
+      const [timestamp, id] = cursor.split('_');
+      const createdAt = new Date(timestamp);
+      if (Number.isNaN(createdAt.getTime()) || !mongoose.Types.ObjectId.isValid(id)) {
+        throw new AppError('Invalid expense cursor', 400, 'INVALID_EXPENSE_CURSOR');
+      }
+      filter.$or = [
+        { createdAt: { $lt: createdAt } },
+        { createdAt, _id: { $lt: new mongoose.Types.ObjectId(id) } },
+      ];
     }
-
-    const isMember = room.members.some((m) => m.userId === callerId);
-    if (!isMember) {
-      throw new AppError('You are not authorized to view expenses for this room', 403, 'NOT_ROOM_MEMBER');
-    }
-
-    const query: any = { roomId: room._id };
-    if (statusFilter && ['pending', 'confirmed', 'rejected', 'cancelled'].includes(statusFilter)) {
-      query.status = statusFilter;
-    }
-
-    return Expense.find(query).sort({ createdAt: -1 });
+    const results = await Expense.find(filter).sort({ createdAt: -1, _id: -1 }).limit(limit + 1);
+    const hasMore = results.length > limit;
+    const items = results.slice(0, limit);
+    const last = items.at(-1);
+    return {
+      items,
+      hasMore,
+      nextCursor: hasMore && last ? `${last.createdAt.toISOString()}_${last._id}` : null,
+    };
   },
 
   /**

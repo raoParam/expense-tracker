@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireAuth } from '../middleware/auth';
 import { validateRequest } from '../middleware/validate';
 import { ExpenseService } from '../services/expenseService';
+import { PaymentReminderService } from '../services/paymentReminderService';
 
 const router = Router();
 
@@ -50,6 +51,24 @@ router.get('/:expenseId', async (req: Request, res: Response, next: NextFunction
     const expenseId = Array.isArray(req.params.expenseId) ? req.params.expenseId[0] : req.params.expenseId;
     const expense = await ExpenseService.getExpenseById(req.user!.uid, expenseId);
     res.status(200).json({ expense });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/:expenseId/payment-reminders', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const expenseId = Array.isArray(req.params.expenseId) ? req.params.expenseId[0] : req.params.expenseId;
+    res.json(await PaymentReminderService.getStatus(req.user!.uid, expenseId));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/:expenseId/payment-reminders', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const expenseId = Array.isArray(req.params.expenseId) ? req.params.expenseId[0] : req.params.expenseId;
+    res.json(await PaymentReminderService.send(req.user!.uid, expenseId));
   } catch (err) {
     next(err);
   }

@@ -426,7 +426,8 @@ export const PushNotificationService = {
   /**
    * Send push notification with deduplication and error handling
    */
-  async sendNotification(params: SendNotificationParams): Promise<void> {
+  async sendNotification(params: SendNotificationParams): Promise<number> {
+    const acceptedRecipients = new Set<string>();
     try {
       const {
         recipientIds,
@@ -441,7 +442,7 @@ export const PushNotificationService = {
 
       // Deduplicate recipient IDs
       const uniqueRecipients = Array.from(new Set(recipientIds.filter(Boolean)));
-      if (uniqueRecipients.length === 0) return;
+      if (uniqueRecipients.length === 0) return 0;
 
       // 1. Check deduplication for each recipient
       const eligibleRecipients: string[] = [];
@@ -454,7 +455,7 @@ export const PushNotificationService = {
       }
 
       if (eligibleRecipients.length === 0) {
-        return;
+        return 0;
       }
 
       // 2. Fetch active tokens for eligible recipients
@@ -511,7 +512,7 @@ export const PushNotificationService = {
       }
 
       if (messages.length === 0) {
-        return;
+        return 0;
       }
 
       // 4. Send via Expo in chunks
@@ -531,6 +532,7 @@ export const PushNotificationService = {
             const dedupKey = `${dedupKeyPrefix}:${recipientId}`;
 
             if (ticket.status === 'ok') {
+              if (tokenToRecipientMap.has(token)) acceptedRecipients.add(recipientId);
               try {
                 await NotificationLog.findOneAndUpdate(
                   { dedupKey },
@@ -608,8 +610,9 @@ export const PushNotificationService = {
       }
     } catch (err: any) {
       console.error('[PushNotificationService] Unexpected error sending notification:', err?.message);
-      // NEVER throw out to caller
+      // Preserve best-effort delivery for callers.
     }
+    return acceptedRecipients.size;
   },
 
   /**

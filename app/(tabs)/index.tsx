@@ -4,7 +4,6 @@ import {
   View,
   Text,
   ScrollView,
-  StyleSheet,
   TouchableOpacity,
   RefreshControl,
 } from 'react-native';
@@ -123,6 +122,7 @@ export default function HomeScreen() {
                     amountPaise={data.amountPaise}
                     variant="small"
                     color={colors.textPrimary}
+                    style={styles.categoryAmount}
                   />
                 </View>
               ))}
@@ -209,6 +209,12 @@ const styles = createThemedStyles(() => ({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: spacing.sm,
     paddingVertical: spacing.xs,
+  },
+  categoryAmount: {
+    maxWidth: '55%',
+    flexShrink: 0,
+    textAlign: 'right',
   },
 }));

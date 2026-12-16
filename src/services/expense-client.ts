@@ -46,6 +46,23 @@ export interface CreateExpensePayload {
   idempotencyKey?: string;
 }
 
+export interface PaymentReminderStatus {
+  outstandingCount: number;
+  eligibleCount: number;
+  nextAllowedAt: string | null;
+}
+
+export interface PaymentReminderResult extends PaymentReminderStatus {
+  attemptedCount: number;
+  sentCount: number;
+}
+
+export interface RoomExpensePage {
+  items: SharedExpense[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
 export interface ResubmitExpensePayload {
   expectedRevision: number;
   title?: string;
@@ -79,15 +96,16 @@ export const ExpenseClientService = {
   /**
    * List expenses for a room
    */
-  async listRoomExpenses(roomId: string, status?: string): Promise<SharedExpense[]> {
-    const query = status ? `?status=${encodeURIComponent(status)}` : '';
-    const res = await apiRequest<{ count: number; expenses: SharedExpense[] }>(
-      `/rooms/${roomId}/expenses${query}`,
-      {
-        method: 'GET',
-      }
-    );
-    return res.expenses;
+  async listRoomExpenses(roomId: string, cursor?: string, status?: SharedExpense['status']): Promise<RoomExpensePage> {
+    const query = ['limit=10'];
+    if (cursor) query.push(`cursor=${encodeURIComponent(cursor)}`);
+    if (status) query.push(`status=${encodeURIComponent(status)}`);
+    const page = await apiRequest<RoomExpensePage>(`/rooms/${roomId}/expenses?${query.join('&')}`, { method: 'GET' });
+    if (!page || !Array.isArray(page.items) || typeof page.hasMore !== 'boolean' ||
+        (page.hasMore && (typeof page.nextCursor !== 'string' || !page.nextCursor))) {
+      throw new Error('Room expenses are temporarily unavailable. Please try again.');
+    }
+    return page;
   },
 
   /**
@@ -98,6 +116,14 @@ export const ExpenseClientService = {
       method: 'GET',
     });
     return res.expense;
+  },
+
+  getPaymentReminderStatus(expenseId: string): Promise<PaymentReminderStatus> {
+    return apiRequest<PaymentReminderStatus>(`/expenses/${expenseId}/payment-reminders`, { method: 'GET' });
+  },
+
+  remindPendingMembers(expenseId: string): Promise<PaymentReminderResult> {
+    return apiRequest<PaymentReminderResult>(`/expenses/${expenseId}/payment-reminders`, { method: 'POST' });
   },
 
   /**
@@ -162,3 +188,25 @@ export const ExpenseClientService = {
     return res.expense;
   },
 };
+
+
+/** A fresh instance starts at the first page and isolates in-flight work during refresh. */
+export class RoomExpensePagination {
+  private cursor?: string;
+  private hasMore = true;
+  private pending = false;
+
+  constructor(private readonly roomId: string, private readonly status?: SharedExpense['status']) {}
+
+  loadNext(): Promise<RoomExpensePage> | undefined {
+    if (this.pending || !this.hasMore) return;
+    this.pending = true;
+    return ExpenseClientService.listRoomExpenses(this.roomId, this.cursor, this.status)
+      .then((page) => {
+        this.cursor = page.nextCursor ?? undefined;
+        this.hasMore = page.hasMore && this.cursor !== undefined;
+        return page;
+      })
+      .finally(() => { this.pending = false; });
+  }
+}
